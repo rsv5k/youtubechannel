@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aim Trainer – rsv5k</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .game-wrap { max-width: 720px; margin: 16px auto 0; text-align: center; }
+    canvas {
+      width: 100%; height: auto; display: block; background: #2a2118;
+      border-radius: 12px; touch-action: none; cursor: crosshair; user-select: none;
+    }
+    .hud { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); margin: 8px 4px; font-variant-numeric: tabular-nums; }
+    .help { color: var(--muted); font-size: .9rem; margin-top: 8px; }
+    .btns { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+    button.b {
+      background: var(--accent); color: #fff; border: 0;
+      padding: 10px 22px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    button.b.alt { background: #444; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="index.html">&larr; Channel</a>
+    <a class="sub" href="https://www.youtube.com/@random_shorts-v5k?sub_confirmation=1" target="_blank" rel="noopener">Subscribe</a>
+  </header>
+
+  <main>
+    <h1>Aim Trainer</h1>
+    <div class="game-wrap">
+      <div class="hud">
+        <span>Score: <b id="score">0</b></span>
+        <span>Best: <b id="best">0</b></span>
+        <span>Kills: <b id="kills">0</b> (HS <b id="hs">0</b>)</span>
+        <span>HP: <b id="hp">100</b></span>
+        <span>Ammo: <b id="ammo">30</b> / <b id="reserve">90</b></span>
+      </div>
+      <canvas id="c" width="720" height="440" aria-label="Aim trainer shooting game"></canvas>
+      <p class="help">Click / tap to shoot. <b>R</b> to reload. Headshots kill instantly and score double. Shoot enemies before they shoot you!</p>
+      <div class="btns">
+        <button class="b alt" id="reload">Reload (R)</button>
+        <button class="b" id="restart">Restart</button>
+      </div>
+    </div>
+  </main>
+
+  <footer>&copy; rsv5k</footer>
+
+  <script>
+  (function () {
+    var canvas = document.getElementById('c');
+    var ctx = canvas.getContext('2d');
+    var W = canvas.width, H = canvas.height;
+    var el = {};
+    ['score', 'best', 'kills', 'hs', 'hp', 'ammo', 'reserve'].forEach(function (id) { el[id] = document.getElementById(id); });
+
+    var best = 0;
+    try { best = parseInt(localStorage.getItem('aimBest'), 10) || 0; } catch (e) {}
+    el.best.textContent = best;
+
+    // Spots where enemies peek out (doorways / crates)
+    var SPOTS = [
+      { x: 110, base: 330 }, { x: 260, base: 330 }, { x: 420, base: 330 }, { x: 570, base: 330 },
+      { x: 190, base: 380 }, { x: 500, base: 380 }
+    ];
+
+    var S, mouse = { x: W / 2, y: H / 2 };
+    var enemies, popups, flashes;
+
+    function reset() {
+      S = { state: 'ready', score: 0, kills: 0, hs: 0, hp: 100, ammo: 30, reserve: 90,
+            reloadUntil: 0, lastSpawn: 0, shake: 0, hurt: 0, lastFire: 0 };
+      enemies = []; popups = []; flashes = [];
+      sync();
+    }
+    function sync() {
+      el.score.textContent = S.score; el.kills.textContent = S.kills; el.hs.textContent = S.hs;
+      el.hp.textContent = Math.max(0, S.hp); el.ammo.textContent = S.ammo; el.reserve.textContent = S.reserve;
+    }
+
+    function reload(t) {
+      if (S.state !== 'playing' || t < S.reloadUntil || S.ammo === 30 || S.reserve <= 0) return;
+      S.reloadUntil = t + 1400;
+    }
+    function finishReload() {
+      var need = 30 - S.ammo, take = Math.min(need, S.reserve);
+      S.ammo += take; S.reserve -= take; sync();
+    }
+
+    function spawn(t) {
+      var level = Math.min(1 + S.kills / 12, 3);
+      if (t - S.lastSpawn < 1100 / level || enemies.length >= 3) return;
+      var free = SPOTS.filter(function (s) { return !enemies.some(function (e) { return e.spot === s; }); });
+      if (!free.length) return;
+      S.lastSpawn = t;
+      var spot = free[Math.floor(Math.random() * free.length)];
+      enemies.push({
+        spot: spot, born: t, hp: 100,
+        peek: 350,                              // ms to pop out
+        life: 1700 / Math.sqrt(level) + 300,    // ms until they shoot
+        fired: false
+      });
+    }
+
+    function enemyGeo(e, t) {
+      var p = Math.min((t - e.born) / e.peek, 1);
+      var h = 90, w = 38;
+      var top = e.spot.base - h * p;
+      return { x: e.spot.x, top: top, w: w, h: h, headR: 12, headY: top + 12, bodyTop: top + 26, p: p };
+    }
+
+    function shoot(t) {
+      if (S.state === 'ready') { S.state = 'playing'; return; }
+      if (S.state === 'over') { reset(); S.state = 'playing'; return; }
+      if (t < S.reloadUntil) return;
+      if (S.ammo <= 0) { reload(t); return; }
+      if (t - S.lastFire < 90) return;
+      S.lastFire = t; S.ammo--; S.shake = 4;
+      flashes.push({ x: mouse.x, y: mouse.y, t: t });
+
+      // Hit test, front-most (lowest base) last drawn = checked first
+      for (var i = enemies.length - 1; i >= 0; i--) {
+        var e = enemies[i], g = enemyGeo(e, t);
+        var dx = mouse.x - g.x, dy = mouse.y - g.headY;
+        var head = dx * dx + dy * dy <= g.headR * g.headR && g.p > 0.35;
+        var body = Math.abs(mouse.x - g.x) <= g.w / 2 && mouse.y >= g.bodyTop && mouse.y <= e.spot.base;
+        if (head || body) {
+          if (head) { e.hp = 0; S.hs++; } else e.hp -= 50;
+          if (e.hp <= 0) {
+            S.kills++; var pts = head ? 100 : 50; S.score += pts;
+            popups.push({ x: g.x, y: g.top - 6, text: head ? 'HEADSHOT +100' : '+50', color: head ? '#ffd84a' : '#fff', t: t });
+            enemies.splice(i, 1);
+            if (S.kills % 5 === 0) S.reserve = Math.min(S.reserve + 30, 120);
+          } else {
+            popups.push({ x: g.x, y: g.top - 6, text: 'hit', color: '#ff9d7a', t: t });
+          }
+          break;
+        }
+      }
+      sync();
+      if (S.ammo === 0 && S.reserve > 0) reload(t);
+    }
+
+    function update(t) {
+      if (S.state !== 'playing') return;
+      if (S.reloadUntil && t >= S.reloadUntil) { S.reloadUntil = 0; finishReload(); }
+      spawn(t);
+      for (var i = enemies.length - 1; i >= 0; i--) {
+        var e = enemies[i];
+        if (!e.fired && t - e.born > e.life) {
+          e.fired = true;
+          S.hp -= 12; S.hurt = t; sync();
+          enemies.splice(i, 1);
+          if (S.hp <= 0) {
+            S.state = 'over';
+            if (S.score > best) { best = S.score; el.best.textContent = best; try { localStorage.setItem('aimBest', best); } catch (er) {} }
+          }
+        }
+      }
+      if (S.ammo === 0 && S.reserve === 0 && !enemies.length) { /* out of ammo: keep going, only can't shoot */ }
+    }
+
+    function drawScene() {
+      // sky / wall
+      ctx.fillStyle = '#c9a66b'; ctx.fillRect(0, 0, W, 330);
+      ctx.fillStyle = '#b8935a';
+      for (var x = 0; x < W; x += 60) ctx.fillRect(x, 0, 2, 330);
+      // doorways
+      ctx.fillStyle = '#2b1f14';
+      SPOTS.slice(0, 4).forEach(function (s) { ctx.fillRect(s.x - 34, 150, 68, 180); });
+      // ground
+      ctx.fillStyle = '#8a6d45'; ctx.fillRect(0, 330, W, H - 330);
+      ctx.fillStyle = '#7a5f3b'; ctx.fillRect(0, 330, W, 4);
+    }
+
+    function drawCrates(row) {
+      ctx.fillStyle = '#6b4a24';
+      SPOTS.forEach(function (s) {
+        if ((row === 'back' && s.base === 330) || (row === 'front' && s.base === 380)) {
+          ctx.fillRect(s.x - 40, s.base, 80, 40);
+          ctx.strokeStyle = '#4a3216'; ctx.lineWidth = 3; ctx.strokeRect(s.x - 40, s.base, 80, 40);
+        }
+      });
+    }
+
+    function drawEnemy(e, t) {
+      var g = enemyGeo(e, t);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(g.x - 40, 0, 80, e.spot.base); ctx.clip();   // hidden behind cover
+      ctx.fillStyle = '#3d4a2e'; ctx.fillRect(g.x - g.w / 2, g.bodyTop, g.w, g.h);
+      ctx.fillStyle = '#222'; ctx.fillRect(g.x - g.w / 2, g.bodyTop, g.w, 10);
+      ctx.fillStyle = '#d9a77a'; ctx.beginPath(); ctx.arc(g.x, g.headY, g.headR, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(g.x, g.headY - 3, g.headR, Math.PI, 0); ctx.fill();
+      // danger bar
+      var pct = Math.min((t - e.born) / e.life, 1);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(g.x - 20, g.top - 16, 40, 5);
+      ctx.fillStyle = pct > 0.7 ? '#ff4a3a' : '#ffd84a'; ctx.fillRect(g.x - 20, g.top - 16, 40 * pct, 5);
+    }
+
+    function drawGun() {
+      var bx = W / 2 + (mouse.x - W / 2) * 0.15;
+      ctx.fillStyle = '#1b1b1b';
+      ctx.fillRect(bx + 60, H - 70, 90, 70);
+      ctx.fillStyle = '#333';
+      ctx.fillRect(bx + 50, H - 90, 40, 90);
+      ctx.fillStyle = '#d9a77a'; ctx.fillRect(bx + 120, H - 40, 70, 40);
+    }
+
+    function drawCrosshair(t) {
+      var reloading = t < S.reloadUntil;
+      ctx.strokeStyle = reloading ? '#888' : '#39ff6a'; ctx.lineWidth = 2;
+      var g = 5, l = 9, x = mouse.x, y = mouse.y;
+      ctx.beginPath();
+      ctx.moveTo(x - g - l, y); ctx.lineTo(x - g, y);
+      ctx.moveTo(x + g, y); ctx.lineTo(x + g + l, y);
+      ctx.moveTo(x, y - g - l); ctx.lineTo(x, y - g);
+      ctx.moveTo(x, y + g); ctx.lineTo(x, y + g + l);
+      ctx.stroke();
+    }
+
+    function text(str, y, size, color) {
+      ctx.fillStyle = color || '#fff'; ctx.font = 'bold ' + size + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.fillText(str, W / 2, y);
+    }
+
+    function draw(t) {
+      ctx.save();
+      if (S.shake > 0) { ctx.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake); S.shake *= 0.7; if (S.shake < .3) S.shake = 0; }
+      drawScene();
+      drawCrates('back');
+      enemies.forEach(function (e) { if (e.spot.base === 330) drawEnemy(e, t); });
+      enemies.forEach(function (e) { if (e.spot.base === 380) drawEnemy(e, t); });
+      drawCrates('front');
+      // enemies at front crates need to be drawn before crates; redraw order handled by clip
+      flashes = flashes.filter(function (f) { return t - f.t < 80; });
+      flashes.forEach(function (f) { ctx.fillStyle = 'rgba(255,230,120,.8)'; ctx.beginPath(); ctx.arc(f.x, f.y, 6, 0, Math.PI * 2); ctx.fill(); });
+      popups = popups.filter(function (p) { return t - p.t < 700; });
+      popups.forEach(function (p) {
+        ctx.globalAlpha = 1 - (t - p.t) / 700; ctx.fillStyle = p.color; ctx.font = 'bold 14px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText(p.text, p.x, p.y - (t - p.t) / 20); ctx.globalAlpha = 1;
+      });
+      drawGun();
+      if (t - S.hurt < 250) { ctx.fillStyle = 'rgba(220,0,0,' + (0.35 * (1 - (t - S.hurt) / 250)) + ')'; ctx.fillRect(0, 0, W, H); }
+      if (S.state === 'playing' && t < S.reloadUntil) text('RELOADING...', H / 2 + 80, 20, '#fff');
+      if (S.state === 'playing' && S.ammo === 0 && S.reserve === 0) text('OUT OF AMMO – kill to get more', H / 2 + 80, 16, '#ff9d7a');
+      if (S.state !== 'over') drawCrosshair(t);
+      ctx.restore();
+
+      if (S.state === 'ready') {
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, W, H);
+        text('AIM TRAINER', H / 2 - 20, 40);
+        text('Click to start', H / 2 + 20, 18, '#ccc');
+      } else if (S.state === 'over') {
+        ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(0, 0, W, H);
+        text('YOU WERE ELIMINATED', H / 2 - 30, 36, '#ff6b5e');
+        text('Score ' + S.score + '  •  Kills ' + S.kills + '  •  Headshots ' + S.hs, H / 2 + 8, 18);
+        text('Click to play again', H / 2 + 40, 16, '#ccc');
+      }
+    }
+
+    function loop(t) { update(t); draw(t); requestAnimationFrame(loop); }
+
+    function setMouse(ev) {
+      var r = canvas.getBoundingClientRect();
+      mouse.x = (ev.clientX - r.left) * (W / r.width);
+      mouse.y = (ev.clientY - r.top) * (H / r.height);
+    }
+    canvas.addEventListener('pointermove', setMouse);
+    canvas.addEventListener('pointerdown', function (ev) { setMouse(ev); shoot(performance.now()); });
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key === 'r' || ev.key === 'R') reload(performance.now());
+    });
+    document.getElementById('reload').addEventListener('click', function () { reload(performance.now()); });
+    document.getElementById('restart').addEventListener('click', function () { reset(); });
+
+    reset();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

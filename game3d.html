@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D Aim Trainer – rsv5k</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .game-wrap { max-width: 900px; margin: 16px auto 0; text-align: center; }
+    .stage { position: relative; border-radius: 12px; overflow: hidden; background: #04060c; touch-action: none; user-select: none; cursor: default; }
+    .stage.playing { cursor: none; }
+    .stage canvas.main { display: block; width: 100%; height: auto; }
+    .hud { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); margin: 8px 4px; font-variant-numeric: tabular-nums; }
+    .help { color: var(--muted); font-size: .9rem; margin-top: 8px; }
+    .btns { display: flex; gap: 8px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+    button.b { background: var(--accent); color: #fff; border: 0; padding: 10px 18px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; }
+    button.b.alt { background: #444; }
+    button.b.wp { background: #444; outline: 2px solid transparent; }
+    button.b.wp.on { background: #1d7a3a; outline-color: #39ff6a; }
+    #cross { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; pointer-events: none; left: 50%; top: 50%; }
+    #cross::before, #cross::after { content: ""; position: absolute; background: #39ff6a; box-shadow: 0 0 2px #000; }
+    #cross.hit::before, #cross.hit::after { background: #ff3a2a; }
+    #cross::before { left: 17px; top: 0; width: 2px; height: 36px; -webkit-mask: linear-gradient(#000 0 13px, transparent 13px 23px, #000 23px); mask: linear-gradient(#000 0 13px, transparent 13px 23px, #000 23px); }
+    #cross::after { top: 17px; left: 0; height: 2px; width: 36px; -webkit-mask: linear-gradient(90deg, #000 0 13px, transparent 13px 23px, #000 23px); mask: linear-gradient(90deg, #000 0 13px, transparent 13px 23px, #000 23px); }
+    #radar { position: absolute; right: 8px; top: 8px; width: 110px; height: 110px; border-radius: 50%; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); pointer-events: none; }
+    #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: #fff; pointer-events: none; padding: 16px; }
+    #overlay h2 { margin: 0 0 8px; font-size: clamp(1.4rem, 5vw, 2.4rem); }
+    #overlay p { margin: 0; color: #ddd; }
+    #hurt { position: absolute; inset: 0; background: #d00; opacity: 0; pointer-events: none; }
+    #status { position: absolute; left: 0; right: 0; top: 58%; color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; }
+    .pop { position: absolute; pointer-events: none; font-weight: 800; text-shadow: 0 1px 3px #000; transform: translate(-50%, 0); animation: rise .9s ease-out forwards; white-space: nowrap; }
+    @keyframes rise { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -40px; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="index.html">&larr; Channel</a>
+    <a class="back" href="game.html">2D version</a>
+    <a class="sub" href="https://www.youtube.com/@random_shorts-v5k?sub_confirmation=1" target="_blank" rel="noopener">Subscribe</a>
+  </header>
+
+  <main>
+    <h1>3D Aim Trainer</h1>
+    <div class="game-wrap">
+      <div class="hud">
+        <span>Score: <b id="score">0</b></span>
+        <span>Best: <b id="best">0</b></span>
+        <span>Kills: <b id="kills">0</b> (HS <b id="hs">0</b>)</span>
+        <span>HP: <b id="hp">100</b></span>
+        <span><b id="wname">Pistol</b>: <b id="ammo">15</b> / <b id="reserve">90</b></span>
+      </div>
+      <div class="stage" id="stage">
+        <div id="hurt"></div>
+        <div id="status"></div>
+        <div id="cross"></div>
+        <canvas id="radar" width="110" height="110"></canvas>
+        <div id="overlay"><h2>3D AIM TRAINER</h2><p>Click to start</p></div>
+      </div>
+      <div class="btns">
+        <button class="b wp on" data-w="pistol">1 Pistol</button>
+        <button class="b wp" data-w="minigun">2 Minigun</button>
+        <button class="b wp" data-w="rpg">3 RPG</button>
+        <button class="b alt" id="reload">Reload (R)</button>
+        <button class="b alt" id="pause">Pause (P)</button>
+        <button class="b" id="restart">Restart</button>
+      </div>
+      <p class="help">
+        <b>W A S D</b> or <b>arrow keys</b> move you. Move the mouse to look around &mdash; the crosshair is always in the center. While you play, the mouse is locked inside the game and the cursor is hidden; it comes back when you pause (<b>P</b> or the Pause button), press <b>Esc</b>, or die. <b>Q / E</b> also turn.
+        Click / tap to shoot (hold for the minigun). <b>1 2 3</b> or the mouse wheel switch weapons, <b>R</b> reloads, <b>P</b> pauses.
+        Enemies come from every side &mdash; watch the radar. The <b>RPG</b> blows people apart!
+      </p>
+    </div>
+  </main>
+
+  <footer>&copy; rsv5k</footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+  (function () {
+    if (typeof THREE === 'undefined') {
+      document.getElementById('overlay').innerHTML = '<h2>Could not load 3D engine</h2><p>Check your connection and reload.</p>';
+      return;
+    }
+    var $ = function (id) { return document.getElementById(id); };
+    var stage = $('stage'), cross = $('cross'), overlay = $('overlay'), hurtEl = $('hurt'), statusEl = $('status');
+    var rctx = $('radar').getContext('2d');
+    var el = {}; ['score', 'best', 'kills', 'hs', 'hp', 'ammo', 'reserve', 'wname'].forEach(function (k) { el[k] = $(k); });
+
+    var best = 0;
+    try { best = parseInt(localStorage.getItem('aim3dBest'), 10) || 0; } catch (e) {}
+    el.best.textContent = best;
+
+    /* ---------- three.js setup ---------- */
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.domElement.className = 'main';
+    stage.insertBefore(renderer.domElement, stage.firstChild);
+    var scene = new THREE.Scene();
+    var NIGHT = 0x04060c;
+    scene.background = new THREE.Color(NIGHT);
+    scene.fog = new THREE.Fog(NIGHT, 5, 46);
+    var camera = new THREE.PerspectiveCamera(70, 16 / 10, 0.1, 160);
+    camera.position.set(0, 1.6, 0);
+    scene.add(camera);
+
+    scene.add(new THREE.HemisphereLight(0x3a4a78, 0x0a0c10, 0.55));
+    var moonLight = new THREE.DirectionalLight(0x7f94cc, 0.5);
+    moonLight.position.set(-8, 20, -10); scene.add(moonLight);
+    var torch = new THREE.SpotLight(0xfff0cc, 1.6, 80, 0.55, 0.55, 1);   // flashlight
+    torch.position.set(0.15, -0.1, 0); camera.add(torch);
+    var torchTarget = new THREE.Object3D(); torchTarget.position.set(0, 0, -10); camera.add(torchTarget); torch.target = torchTarget;
+    var blastLight = new THREE.PointLight(0xffa040, 0, 25); scene.add(blastLight);
+
+    function mat(c) { return new THREE.MeshLambertMaterial({ color: c }); }
+    function box(w, h, d, m) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); }
+
+    /* ---------- the arena (a closed area, not endless space) ---------- */
+    var B = 22;                                   // arena half-size
+    var floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * B + 12, 2 * B + 12), mat(0x1b1912));
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    var grid = new THREE.GridHelper(2 * B + 12, 28, 0x15130d, 0x1a170f); grid.position.y = 0.01; scene.add(grid);
+    var wallM = mat(0x12151a), WB = B + 5.5;
+    [[0, -WB, 2 * WB, 1], [0, WB, 2 * WB, 1], [-WB, 0, 1, 2 * WB], [WB, 0, 1, 2 * WB]].forEach(function (w) {
+      var m = box(w[2], 10, w[3], wallM); m.position.set(w[0], 5, w[1]); scene.add(m);
+    });
+
+    var moon = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 16), new THREE.MeshBasicMaterial({ color: 0xeef2ff, fog: false }));
+    moon.position.set(-40, 55, -90); scene.add(moon);
+    var starPos = [];
+    for (var si = 0; si < 450; si++) starPos.push((Math.random() - 0.5) * 220, 18 + Math.random() * 60, (Math.random() - 0.5) * 220);
+    var starGeo = new THREE.BufferGeometry(); starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.8, fog: false })));
+
+    var trunkM = mat(0x2a1b10), leafM = mat(0x0e2a14), colliders = [];
+    function addTree(x, z, s, solid) {
+      var t = new THREE.Group();
+      var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 2.4, 7), trunkM); trunk.position.y = 1.2; t.add(trunk);
+      [[2.0, 2.9, 3.0], [1.5, 4.6, 2.6], [1.0, 6.2, 2.2]].forEach(function (c) {
+        var cone = new THREE.Mesh(new THREE.ConeGeometry(c[0], c[2], 8), leafM); cone.position.y = c[1]; t.add(cone);
+      });
+      t.position.set(x, 0, z); t.scale.setScalar(s); t.rotation.y = Math.random() * 6; scene.add(t);
+      if (solid) colliders.push({ x: x, z: z, r: 0.45 * s + 0.3 });
+    }
+    // dense tree line around the edge
+    for (var bi = -B - 3; bi <= B + 3; bi += 3.2) {
+      addTree(bi, -(B + 1.8 + Math.random() * 1.5), 1.2 + Math.random() * 0.5, false);
+      addTree(bi, B + 1.8 + Math.random() * 1.5, 1.2 + Math.random() * 0.5, false);
+      addTree(-(B + 1.8 + Math.random() * 1.5), bi, 1.2 + Math.random() * 0.5, false);
+      addTree(B + 1.8 + Math.random() * 1.5, bi, 1.2 + Math.random() * 0.5, false);
+    }
+    // trees you can use as cover inside the arena
+    [[-12, -10], [10, -14], [-5, 12], [14, 8], [-16, 6], [6, -4], [0, -18], [-8, -2], [16, -6], [-14, 16], [4, 17], [10, 2]]
+      .forEach(function (p) { addTree(p[0], p[1], 1 + Math.random() * 0.4, true); });
+
+    function pushOut(pos, r) {
+      for (var i = 0; i < colliders.length; i++) {
+        var c = colliders[i], dx = pos.x - c.x, dz = pos.z - c.z, d = Math.sqrt(dx * dx + dz * dz), md = c.r + r;
+        if (d < md && d > 0.0001) { pos.x = c.x + dx / d * md; pos.z = c.z + dz / d * md; }
+      }
+    }
+
+    /* ---------- weapon models (attached to camera) ---------- */
+    var gm = mat(0x1b1b1b), gm2 = mat(0x333333), olive = mat(0x4b5320), steel = mat(0x666a6e);
+    var models = {};
+    (function () {
+      var g = new THREE.Group();
+      var a = box(0.08, 0.1, 0.55, gm), b = box(0.07, 0.2, 0.1, gm), c = box(0.05, 0.06, 0.2, gm2);
+      b.position.set(0, -0.14, 0.15); c.position.set(0, 0.07, -0.1);
+      g.add(a, b, c); g.position.set(0.28, -0.26, -0.55); models.pistol = g;
+    })();
+    var barrels = new THREE.Group();
+    (function () {
+      var g = new THREE.Group();
+      var body = box(0.2, 0.22, 0.4, olive); body.position.set(0, 0, 0.1);
+      var shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.18, 12), steel);
+      shroud.rotation.x = Math.PI / 2; shroud.position.set(0, 0, -0.18);
+      for (var i = 0; i < 6; i++) {
+        var a = (i / 6) * Math.PI * 2;
+        var bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.7, 6), gm);
+        bar.rotation.x = Math.PI / 2; bar.position.set(Math.cos(a) * 0.075, Math.sin(a) * 0.075, -0.55);
+        barrels.add(bar);
+      }
+      var grip = box(0.07, 0.2, 0.09, gm); grip.position.set(0, -0.2, 0.15);
+      var feed = box(0.16, 0.14, 0.2, gm2); feed.position.set(-0.17, -0.08, 0.15);
+      g.add(body, shroud, barrels, grip, feed); g.position.set(0.3, -0.3, -0.5); models.minigun = g;
+    })();
+    (function () {
+      var g = new THREE.Group();
+      var tube = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 12), olive);
+      tube.rotation.x = Math.PI / 2; tube.position.set(0, 0, -0.15);
+      var flare = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.06, 0.15, 12), gm2);
+      flare.rotation.x = Math.PI / 2; flare.position.set(0, 0, 0.45);
+      var warhead = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 12), mat(0xa03020));
+      warhead.rotation.x = -Math.PI / 2; warhead.position.set(0, 0, -0.84);
+      var grip = box(0.06, 0.18, 0.08, gm); grip.position.set(0, -0.14, 0.05);
+      g.add(tube, flare, warhead, grip); g.position.set(0.22, -0.2, -0.45); models.rpg = g;
+    })();
+    var gunRoot = new THREE.Group(); camera.add(gunRoot);
+    Object.keys(models).forEach(function (k) { models[k].visible = false; gunRoot.add(models[k]); });
+    var flash = new THREE.PointLight(0xffd070, 0, 6); flash.position.set(0.28, -0.2, -1); camera.add(flash);
+    var gunKick = 0, flashUntil = 0, spin = 0;
+
+    /* ---------- enemies: ski-masked runners ---------- */
+    var jacketM = mat(0x2b3a2b), pantsM = mat(0x222733), blackM = mat(0x0d0d0d),
+        skinM = mat(0xe0b894), eyeM = new THREE.MeshBasicMaterial({ color: 0xff2a2a }),
+        gloveM = mat(0x111111), fleshM = new THREE.MeshBasicMaterial({ color: 0x8a0010 });
+
+    function limb(w, h, d, m, pivotY) {
+      var pivot = new THREE.Group(); pivot.position.y = pivotY;
+      var mesh = box(w, h, d, m); mesh.position.y = -h / 2; pivot.add(mesh);
+      return pivot;
+    }
+    function makeEnemy() {
+      var g = new THREE.Group(); g.rotation.order = 'YXZ';
+      var torso = box(0.62, 0.72, 0.32, jacketM); torso.position.y = 1.16; g.add(torso);
+      var legL = limb(0.24, 0.82, 0.26, pantsM, 0.82); legL.position.x = -0.17;
+      var legR = limb(0.24, 0.82, 0.26, pantsM, 0.82); legR.position.x = 0.17;
+      var armL = limb(0.17, 0.66, 0.17, jacketM, 1.48); armL.position.x = -0.4;
+      var armR = limb(0.17, 0.66, 0.17, jacketM, 1.48); armR.position.x = 0.4;
+      var gl = box(0.18, 0.14, 0.18, gloveM); gl.position.y = -0.7; armL.add(gl);
+      var gr = box(0.18, 0.14, 0.18, gloveM); gr.position.y = -0.7; armR.add(gr);
+      g.add(legL, legR, armL, armR);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 12), blackM); head.position.y = 1.74;
+      var slit = box(0.36, 0.09, 0.1, skinM); slit.position.set(0, 1.76, 0.17);
+      var eyeL = box(0.07, 0.035, 0.02, eyeM); eyeL.position.set(-0.09, 1.765, 0.225);
+      var eyeR = box(0.07, 0.035, 0.02, eyeM); eyeR.position.set(0.09, 1.765, 0.225);
+      var cuff = box(0.3, 0.06, 0.3, blackM); cuff.position.y = 1.5;
+      g.add(head, slit, eyeL, eyeR, cuff);
+      var e = { group: g, legL: legL, legR: legR, armL: armL, armR: armR,
+                hp: 100, speed: 0, phase: Math.random() * 6, dead: 0, dist: 99 };
+      [head, slit, eyeL, eyeR].forEach(function (m) { m.userData.enemy = e; m.userData.head = true; });
+      [torso, legL.children[0], legR.children[0], armL.children[0], armR.children[0], cuff].forEach(function (m) { m.userData.enemy = e; });
+      return e;
+    }
+
+    // separate body parts used when someone is blown apart
+    function gibMesh(kind) {
+      var g = new THREE.Group(), half = 0.15;
+      if (kind === 'head') {
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), blackM));
+        var s = box(0.36, 0.09, 0.1, skinM); s.position.set(0, 0.02, 0.17); g.add(s);
+        var e1 = box(0.07, 0.035, 0.02, eyeM); e1.position.set(-0.09, 0.025, 0.225); g.add(e1);
+        var e2 = box(0.07, 0.035, 0.02, eyeM); e2.position.set(0.09, 0.025, 0.225); g.add(e2);
+        var neck = box(0.2, 0.06, 0.2, fleshM); neck.position.y = -0.24; g.add(neck); half = 0.25;
+      } else if (kind === 'arm') {
+        g.add(box(0.17, 0.66, 0.17, jacketM));
+        var gl = box(0.18, 0.14, 0.18, gloveM); gl.position.y = -0.37; g.add(gl);
+        var st = box(0.18, 0.05, 0.18, fleshM); st.position.y = 0.33; g.add(st); half = 0.1;
+      } else if (kind === 'leg') {
+        g.add(box(0.24, 0.82, 0.26, pantsM));
+        var st2 = box(0.25, 0.05, 0.27, fleshM); st2.position.y = 0.41; g.add(st2); half = 0.14;
+      } else {
+        g.add(box(0.62, 0.72, 0.32, jacketM));
+        var st3 = box(0.5, 0.05, 0.26, fleshM); st3.position.y = -0.36; g.add(st3); half = 0.18;
+      }
+      g.userData.half = half;
+      return g;
+    }
+
+    /* ---------- weapons ---------- */
+    var WEAPONS = {
+      pistol:  { name: 'Pistol',  mag: 15,  rate: 230, reload: 1200, body: 50, head: 100, auto: false, spread: 0 },
+      minigun: { name: 'Minigun', mag: 200, rate: 45,  reload: 2600, body: 20, head: 60,  auto: true,  spread: 0.012 },
+      rpg:     { name: 'RPG',     mag: 1,   rate: 900, reload: 1800, explosive: true }
+    };
+    var RPG_RADIUS = 7, SPEED = 6.5;
+
+    /* ---------- game state ---------- */
+    var S, enemies = [], rockets = [], blasts = [], particles = [], decals = [], chunks = [];
+    var lastTime = 0, shake = 0, trigger = false, gt = 0, paused = false, locked = false, wasLocked = false, inside = false;
+    var P = { x: 0, z: 0 }, yaw = 0, pitch = 0, walk = 0, keys = {};
+    var mouse = new THREE.Vector2(0, 0), ray = new THREE.Raycaster();
+    var groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    /* blood */
+    var bloodGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+    var bloodMats = [0xb30010, 0x7a0008, 0xe01020].map(function (c) { return new THREE.MeshBasicMaterial({ color: c }); });
+    var decalGeo = new THREE.CircleGeometry(0.6, 12), decalMat = new THREE.MeshBasicMaterial({ color: 0x5a0008 });
+    function blood(pos, n, power) {
+      power = power || 1;
+      for (var i = 0; i < n; i++) {
+        var m = new THREE.Mesh(bloodGeo, bloodMats[i % 3]); m.position.copy(pos);
+        var sc = 0.8 + Math.random() * (power > 1.5 ? 2.2 : 1.2); m.scale.setScalar(sc); scene.add(m);
+        particles.push({ mesh: m, sc: sc, vx: (Math.random() - 0.5) * 5 * power, vy: (Math.random() * 4 + 1) * (0.7 + power * 0.4), vz: (Math.random() - 0.5) * 5 * power,
+                         born: gt, life: 450 + Math.random() * 450 });
+      }
+      if (particles.length > 1100) particles.splice(0, 150).forEach(function (p) { scene.remove(p.mesh); });
+    }
+    function decal(x, z) {
+      var m = new THREE.Mesh(decalGeo, decalMat); m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.03 + Math.random() * 0.01, z); m.scale.setScalar(0.8 + Math.random() * 1.4);
+      scene.add(m); decals.push(m);
+      if (decals.length > 60) scene.remove(decals.shift());
+    }
+
+    function reset() {
+      enemies.forEach(function (e) { scene.remove(e.group); });
+      rockets.forEach(function (r) { scene.remove(r.mesh); });
+      blasts.forEach(function (b) { scene.remove(b.mesh); });
+      particles.forEach(function (p) { scene.remove(p.mesh); });
+      decals.forEach(function (d) { scene.remove(d); });
+      chunks.forEach(function (c) { scene.remove(c.mesh); });
+      enemies = []; rockets = []; blasts = []; particles = []; decals = []; chunks = [];
+      blastLight.intensity = 0; paused = false; $('pause').textContent = 'Pause (P)';
+      P.x = 0; P.z = 0; yaw = 0; pitch = 0; keys = {}; trigger = false;
+      S = { state: 'ready', score: 0, kills: 0, hs: 0, hp: 100, cur: 'pistol',
+            ammo: { pistol: 15, minigun: 200, rpg: 1 }, reserve: { pistol: 90, minigun: 400, rpg: 6 },
+            reloadUntil: 0, lastSpawn: 0, lastFire: 0, hurt: 0 };
+      setWeapon('pistol'); sync(); showOverlay('3D AIM TRAINER', 'Click to start &middot; WASD / arrow keys to move');
+    }
+    function sync() {
+      var c = S.cur;
+      el.score.textContent = S.score; el.kills.textContent = S.kills; el.hs.textContent = S.hs;
+      el.hp.textContent = Math.max(0, S.hp);
+      el.wname.textContent = WEAPONS[c].name; el.ammo.textContent = S.ammo[c]; el.reserve.textContent = S.reserve[c];
+    }
+    function setWeapon(w) {
+      if (!S || S.cur === w && models[w].visible) return;
+      S.cur = w; S.reloadUntil = 0;
+      Object.keys(models).forEach(function (k) { models[k].visible = (k === w); });
+      Array.prototype.forEach.call(document.querySelectorAll('button.wp'), function (b) { b.classList.toggle('on', b.getAttribute('data-w') === w); });
+      sync();
+    }
+    function showOverlay(h, p) { overlay.innerHTML = '<h2>' + h + '</h2><p>' + p + '</p>'; overlay.style.display = 'flex'; }
+    function hideOverlay() { overlay.style.display = 'none'; }
+
+    function lockPointer() {
+      try { var p = stage.requestPointerLock && stage.requestPointerLock(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    }
+    function setPaused(on) {
+      if (on && S.state !== 'playing') return;
+      if (on === paused) return;
+      paused = on; trigger = false; keys = {};
+      $('pause').textContent = on ? 'Resume (P)' : 'Pause (P)';
+      if (on) { showOverlay('PAUSED', 'Press P or click to resume'); try { document.exitPointerLock(); } catch (e) {} }
+      else { hideOverlay(); lockPointer(); }
+    }
+
+    function startReload(t) {
+      var c = S.cur, w = WEAPONS[c];
+      if (paused || S.state !== 'playing' || S.reloadUntil || S.ammo[c] === w.mag || S.reserve[c] <= 0) return;
+      S.reloadUntil = t + w.reload;
+    }
+
+    function popup(text, color) {
+      var r = stage.getBoundingClientRect();
+      var d = document.createElement('div');
+      d.className = 'pop'; d.textContent = text; d.style.color = color;
+      d.style.left = ((mouse.x + 1) / 2 * r.width) + 'px';
+      d.style.top = ((1 - mouse.y) / 2 * r.height - 20) + 'px';
+      stage.appendChild(d); setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 900);
+    }
+    function hitMarker() { cross.classList.add('hit'); setTimeout(function () { cross.classList.remove('hit'); }, 90); }
+
+    /* blow a body into pieces that fly away from the explosion */
+    function gib(e, blastPos) {
+      var base = e.group.position;
+      [['head', 0, 1.74], ['torso', 0, 1.16], ['arm', -0.4, 1.15], ['arm', 0.4, 1.15], ['leg', -0.17, 0.4], ['leg', 0.17, 0.4]].forEach(function (p) {
+        var m = gibMesh(p[0]);
+        m.position.set(base.x + p[1], base.y + p[2], base.z);
+        var dir = m.position.clone().sub(blastPos); dir.y = 0;
+        if (dir.length() < 0.2) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+        dir.normalize();
+        var sp = 6 + Math.random() * 9;
+        m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        scene.add(m);
+        chunks.push({ mesh: m, half: m.userData.half, settled: false,
+                      v: new THREE.Vector3(dir.x * sp, 7 + Math.random() * 8, dir.z * sp),
+                      w: new THREE.Vector3((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20) });
+      });
+      if (chunks.length > 90) chunks.splice(0, chunks.length - 90).forEach(function (c) { scene.remove(c.mesh); });
+    }
+
+    function killEnemy(e, t, pts, head, at, blast) {
+      e.dead = t; S.kills++; S.score += pts; if (head) S.hs++;
+      var p = e.group.position;
+      if (blast) {                                  // exploded: limbs everywhere + extra blood
+        gib(e, blast);
+        scene.remove(e.group); var ix = enemies.indexOf(e); if (ix >= 0) enemies.splice(ix, 1);
+        blood(new THREE.Vector3(p.x, 1.3, p.z), 90, 2.4);
+        blood(new THREE.Vector3(p.x, 0.5, p.z), 45, 1.6);
+        for (var d = 0; d < 5; d++) decal(p.x + (Math.random() - 0.5) * 4, p.z + (Math.random() - 0.5) * 4);
+      } else {                                      // shot: body stays and stacks on nearby bodies
+        var near = 0;
+        enemies.forEach(function (o) {
+          if (o !== e && o.dead) { var dx = o.group.position.x - p.x, dz = o.group.position.z - p.z; if (dx * dx + dz * dz < 1.3) near++; }
+        });
+        e.startY = p.y; e.restY = 0.2 + Math.min(near, 6) * 0.3;
+        e.group.rotation.y += (Math.random() - 0.5) * 0.8;
+        blood(at ? at.clone() : new THREE.Vector3(p.x, 1.2, p.z), 30);
+        decal(p.x, p.z);
+        var dead = enemies.filter(function (o) { return o.dead; });
+        if (dead.length > 45) {
+          dead.sort(function (a, b) { return a.dead - b.dead; });
+          var old = dead[0]; scene.remove(old.group); enemies.splice(enemies.indexOf(old), 1);
+        }
+      }
+      if (S.kills % 5 === 0) {
+        S.reserve.pistol = Math.min(S.reserve.pistol + 30, 150);
+        S.reserve.minigun = Math.min(S.reserve.minigun + 100, 600);
+        S.reserve.rpg = Math.min(S.reserve.rpg + 1, 10);
+      }
+    }
+
+    /* ---------- firing ---------- */
+    function tryFire(t) {
+      var c = S.cur, w = WEAPONS[c];
+      if (S.reloadUntil || t - S.lastFire < w.rate) return;
+      if (S.ammo[c] <= 0) { startReload(t); return; }
+      S.lastFire = t; S.ammo[c]--;
+      gunKick = c === 'rpg' ? 3 : 1; flash.intensity = 2; flashUntil = t + 50;
+      if (c === 'rpg') fireRocket(t); else fireHitscan(t, w);
+      sync();
+      if (S.ammo[c] === 0 && S.reserve[c] > 0) startReload(t);
+    }
+
+    function aliveTargets() {
+      var targets = [];
+      enemies.forEach(function (e) { if (!e.dead) e.group.traverse(function (o) { if (o.isMesh) targets.push(o); }); });
+      return targets;
+    }
+
+    function fireHitscan(t, w) {
+      camera.updateMatrixWorld(true);
+      var m = new THREE.Vector2(mouse.x + (Math.random() - 0.5) * w.spread * 2, mouse.y + (Math.random() - 0.5) * w.spread * 2);
+      ray.setFromCamera(m, camera);
+      var hits = ray.intersectObjects(aliveTargets(), false);
+      if (!hits.length) return;
+      var o = hits[0].object, e = o.userData.enemy, head = !!o.userData.head;
+      if (!e) return;
+      e.hp -= head ? w.head : w.body; hitMarker();
+      blood(hits[0].point.clone(), w.auto ? 5 : 14);
+      if (e.hp <= 0) {
+        killEnemy(e, t, head ? 100 : 50, head, hits[0].point);
+        if (w.name === 'Pistol' || head) popup(head ? 'HEADSHOT +100' : '+50', head ? '#ffd84a' : '#fff');
+      }
+    }
+
+    function fireRocket(t) {
+      camera.updateMatrixWorld(true);
+      ray.setFromCamera(mouse, camera);
+      var hits = ray.intersectObjects(aliveTargets(), false);
+      var aim = new THREE.Vector3();
+      if (hits.length) aim.copy(hits[0].point);
+      else if (!ray.ray.intersectPlane(groundPlane, aim) || aim.distanceTo(ray.ray.origin) > 70) ray.ray.at(50, aim);
+      var start = camera.localToWorld(new THREE.Vector3(0.22, -0.2, -1.0));
+      var dir = aim.clone().sub(start); var dist = dir.length(); dir.normalize();
+      var g = new THREE.Group();
+      var body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8), olive);
+      var nose = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 8), mat(0xa03020)); nose.position.y = 0.34;
+      var glow = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffa030 })); glow.position.y = -0.3;
+      g.add(body, nose, glow);
+      g.position.copy(start);
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      scene.add(g);
+      rockets.push({ mesh: g, dir: dir, left: dist, speed: 70 });
+    }
+
+    function explode(pos, t) {
+      var m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff8a20, transparent: true, opacity: 0.9 }));
+      m.position.copy(pos); scene.add(m);
+      blastLight.position.copy(pos); blastLight.intensity = 4;
+      blasts.push({ mesh: m, t: t });
+      shake = 1;
+      var n = 0;
+      enemies.slice().forEach(function (e) {
+        if (e.dead) return;
+        var c = e.group.position.clone(); c.y += 1;
+        if (c.distanceTo(pos) <= RPG_RADIUS) { killEnemy(e, t, 50, false, null, pos); n++; }
+      });
+      if (n) {
+        var bonus = n > 1 ? (n - 1) * 25 : 0; S.score += bonus;
+        popup(n > 1 ? 'x' + n + ' MULTI-KILL +' + (n * 50 + bonus) : 'BOOM +50', '#ffb347');
+      }
+      sync();
+    }
+
+    /* ---------- spawn / update ---------- */
+    function spawnPoint() {
+      var x = 0, z = 0;
+      for (var tries = 0; tries < 10; tries++) {
+        var side = Math.floor(Math.random() * 4), u = (Math.random() * 2 - 1) * (B - 2), edge = B - 1.5;
+        if (side === 0) { x = u; z = -edge; } else if (side === 1) { x = u; z = edge; }
+        else if (side === 2) { x = -edge; z = u; } else { x = edge; z = u; }
+        var dx = x - P.x, dz = z - P.z;
+        if (dx * dx + dz * dz > 18 * 18) break;
+      }
+      return { x: x, z: z };
+    }
+
+    function spawn(t) {
+      var level = 1 + S.kills / 15;
+      var alive = enemies.filter(function (e) { return !e.dead; }).length;
+      if (alive >= 9 || t - S.lastSpawn < 1500 / level) return;
+      S.lastSpawn = t;
+      var group = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * 2) : 1;
+      var sp = spawnPoint();
+      for (var i = 0; i < group; i++) {
+        var e = makeEnemy();
+        e.speed = 2.8 + Math.min(S.kills / 15, 1) * 2.2 + Math.random() * 0.8;
+        e.group.position.set(sp.x + (Math.random() - 0.5) * 3, 0, sp.z + (Math.random() - 0.5) * 3);
+        scene.add(e.group); enemies.push(e);
+      }
+    }
+
+    function movePlayer(dt) {
+      var f = (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0);
+      var r = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
+      if (keys.q) yaw += 2 * dt;
+      if (keys.e) yaw -= 2 * dt;
+      if (f || r) {
+        var len = Math.sqrt(f * f + r * r); f /= len; r /= len;
+        var sy = Math.sin(yaw), cy = Math.cos(yaw);
+        P.x += (-sy * f + cy * r) * SPEED * dt; P.z += (-cy * f - sy * r) * SPEED * dt;
+        walk += dt * 9;
+      }
+      P.x = Math.max(-B + 0.8, Math.min(B - 0.8, P.x)); P.z = Math.max(-B + 0.8, Math.min(B - 0.8, P.z));
+      pushOut(P, 0.35);
+    }
+
+    function update(t, dt) {
+      var c = S.cur, w = WEAPONS[c];
+      if (S.state === 'playing') {
+        movePlayer(dt);
+        if (S.reloadUntil && t >= S.reloadUntil) {
+          S.reloadUntil = 0;
+          var take = Math.min(w.mag - S.ammo[c], S.reserve[c]); S.ammo[c] += take; S.reserve[c] -= take; sync();
+        }
+        statusEl.textContent = S.reloadUntil ? 'RELOADING...' : (S.ammo[c] === 0 && S.reserve[c] === 0 ? 'OUT OF AMMO - kill to get more' :
+          (!locked && stage.requestPointerLock ? 'Click to lock the mouse inside the game' : ''));
+        if (c === 'minigun' && trigger && !S.reloadUntil) { spin = Math.min(spin + dt * 2.5, 1); if (spin > 0.5) tryFire(t); }
+        else spin = Math.max(spin - dt * 2, 0);
+        spawn(t);
+      } else spin = Math.max(spin - dt * 2, 0);
+      barrels.rotation.z += spin * dt * 30;
+
+      for (var i = enemies.length - 1; i >= 0; i--) {
+        var e = enemies[i];
+        if (e.dead) { if (t - e.dead < 450) animate(e, t, dt); else if (!e.settled) { animate(e, e.dead + 450, dt); e.settled = true; } continue; }
+        if (S.state === 'playing') {
+          var p = e.group.position, dx = P.x - p.x, dz = P.z - p.z, d = Math.sqrt(dx * dx + dz * dz);
+          e.dist = d;
+          e.group.rotation.y = Math.atan2(dx, dz);
+          if (d < 2.2) {                       // in reach: stay next to you and hit once every 3 seconds
+            e.standing = true;
+            if (t >= (e.nextAttack || 0)) {
+              e.nextAttack = t + 3000; e.atk = t;
+              S.hp -= 8; S.hurt = t; shake = Math.max(shake, 0.4); sync();
+              if (S.hp <= 0) endGame();
+            }
+          } else {
+            e.standing = false;
+            p.x += dx / d * e.speed * dt; p.z += dz / d * e.speed * dt;
+          }
+          for (var j = 0; j < enemies.length; j++) {   // don't stand inside each other
+            var o = enemies[j];
+            if (o === e || o.dead) continue;
+            var sx = p.x - o.group.position.x, sz = p.z - o.group.position.z, sd = Math.sqrt(sx * sx + sz * sz);
+            if (sd < 0.9 && sd > 0.0001) { var push = (0.9 - sd) / 2; p.x += sx / sd * push; p.z += sz / sd * push; }
+          }
+          pushOut(p, 0.4);
+        }
+        animate(e, t, dt);
+      }
+
+      for (var r = rockets.length - 1; r >= 0; r--) {
+        var k = rockets[r], step = k.speed * dt; k.left -= step;
+        k.mesh.position.addScaledVector(k.dir, step);
+        var boom = k.left <= 0 || k.mesh.position.y < 0.15;
+        if (!boom) enemies.forEach(function (en) {
+          if (!en.dead) { var cc = en.group.position.clone(); cc.y += 1; if (cc.distanceTo(k.mesh.position) < 1.1) boom = true; }
+        });
+        if (boom) { scene.remove(k.mesh); rockets.splice(r, 1); explode(k.mesh.position.clone(), t); }
+      }
+      for (var b = blasts.length - 1; b >= 0; b--) {
+        var q = blasts[b], a = (t - q.t) / 450;
+        if (a >= 1) { scene.remove(q.mesh); blasts.splice(b, 1); if (!blasts.length) blastLight.intensity = 0; continue; }
+        q.mesh.scale.setScalar(0.5 + a * RPG_RADIUS * 0.9); q.mesh.material.opacity = 0.9 * (1 - a); blastLight.intensity = 4 * (1 - a);
+      }
+      for (var q2 = particles.length - 1; q2 >= 0; q2--) {
+        var pa = particles[q2], age = (t - pa.born) / pa.life;
+        pa.vy -= 14 * dt;
+        pa.mesh.position.x += pa.vx * dt; pa.mesh.position.y += pa.vy * dt; pa.mesh.position.z += pa.vz * dt;
+        if (age >= 1 || pa.mesh.position.y < 0.02) { scene.remove(pa.mesh); particles.splice(q2, 1); continue; }
+        pa.mesh.scale.setScalar(pa.sc * (1 - age * 0.6));
+      }
+      // flying body parts: tumble, bleed, bounce and finally lie where they land
+      for (var ci = 0; ci < chunks.length; ci++) {
+        var ch = chunks[ci]; if (ch.settled) continue;
+        var m = ch.mesh;
+        ch.v.y -= 22 * dt; m.position.addScaledVector(ch.v, dt);
+        m.rotation.x += ch.w.x * dt; m.rotation.y += ch.w.y * dt; m.rotation.z += ch.w.z * dt;
+        if (Math.random() < 0.7) blood(m.position.clone(), 1, 0.5);
+        m.position.x = Math.max(-B - 4, Math.min(B + 4, m.position.x)); m.position.z = Math.max(-B - 4, Math.min(B + 4, m.position.z));
+        if (m.position.y < ch.half) {
+          m.position.y = ch.half;
+          if (Math.abs(ch.v.y) > 2) {
+            ch.v.y *= -0.35; ch.v.x *= 0.7; ch.v.z *= 0.7; ch.w.multiplyScalar(0.6);
+            blood(m.position.clone(), 10, 1); if (Math.random() < 0.6) decal(m.position.x, m.position.z);
+          } else {
+            ch.v.y = 0; ch.v.x *= 0.85; ch.v.z *= 0.85; ch.w.multiplyScalar(0.7);
+            if (Math.sqrt(ch.v.x * ch.v.x + ch.v.z * ch.v.z) < 0.4) {
+              ch.settled = true;
+              m.rotation.x = Math.round(m.rotation.x / (Math.PI / 2)) * Math.PI / 2;
+              m.rotation.z = Math.round(m.rotation.z / (Math.PI / 2)) * Math.PI / 2;
+              m.position.y = ch.half * 0.8;
+            }
+          }
+        }
+      }
+    }
+
+    function endGame() {
+      S.state = 'over'; trigger = false; keys = {};
+      try { document.exitPointerLock(); } catch (e) {}
+      if (S.score > best) { best = S.score; el.best.textContent = best; try { localStorage.setItem('aim3dBest', best); } catch (er) {} }
+      showOverlay('YOU WERE ELIMINATED', 'Score ' + S.score + ' · Kills ' + S.kills + ' · Headshots ' + S.hs + '<br>Click to play again');
+      statusEl.textContent = '';
+    }
+
+    function animate(e, t, dt) {
+      if (e.dead) {
+        var p = Math.min((t - e.dead) / 400, 1);
+        e.group.rotation.x = -p * 1.5; e.group.rotation.z = 0;
+        e.group.position.y = e.startY + (e.restY - e.startY) * p;
+        return;
+      }
+      if (!e.standing) e.phase += dt * e.speed * 1.9;
+      var s = Math.sin(e.phase);
+      e.legL.rotation.x = e.standing ? 0 : s * 0.9; e.legR.rotation.x = e.standing ? 0 : -s * 0.9;
+      if (t - (e.atk || -9999) < 250) {      // swing at you
+        e.armL.rotation.x = -2.4; e.armR.rotation.x = -2.4;
+      } else if (e.dist < 9) {               // close: reach out to grab you
+        e.armL.rotation.x = -1.5 + s * 0.15; e.armR.rotation.x = -1.5 - s * 0.15;
+      } else { e.armL.rotation.x = -s * 0.8; e.armR.rotation.x = s * 0.8; }
+      e.group.position.y = e.standing ? 0 : Math.abs(Math.cos(e.phase)) * 0.1;
+      e.group.rotation.z = e.standing ? 0 : s * 0.04;
+    }
+
+    function drawRadar() {
+      rctx.clearRect(0, 0, 110, 110);
+      rctx.strokeStyle = 'rgba(255,255,255,.2)'; rctx.beginPath(); rctx.arc(55, 55, 27, 0, 6.283); rctx.stroke();
+      var sy = Math.sin(yaw), cy = Math.cos(yaw), scale = 50 / 26;
+      enemies.forEach(function (e) {
+        if (e.dead) return;
+        var rx = e.group.position.x - P.x, rz = e.group.position.z - P.z;
+        var px = (rx * cy - rz * sy) * scale, py = (rx * sy + rz * cy) * scale;   // forward is up
+        var d = Math.sqrt(px * px + py * py); if (d > 50) { px *= 50 / d; py *= 50 / d; }
+        rctx.fillStyle = '#ff3030'; rctx.fillRect(55 + px - 2, 55 + py - 2, 4, 4);
+      });
+      rctx.fillStyle = '#39ff6a'; rctx.beginPath(); rctx.moveTo(55, 49); rctx.lineTo(51, 60); rctx.lineTo(59, 60); rctx.fill();
+    }
+
+    function resize() {
+      var w = stage.clientWidth, h = Math.round(w * 0.625);
+      renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize); resize();
+
+    function loop(ms) {
+      requestAnimationFrame(loop);
+      var dt = Math.min((ms - (lastTime || ms)) / 1000, 0.05); lastTime = ms;
+      if (!paused) { gt += dt * 1000; update(gt, dt); }
+      shake *= 0.9;
+      var bob = Math.sin(walk) * 0.04;
+      camera.position.set(P.x + (Math.random() - 0.5) * shake * 0.3, 1.6 + bob + (Math.random() - 0.5) * shake * 0.3, P.z);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      gunKick *= 0.85; gunRoot.position.z = gunKick * 0.07; gunRoot.position.x = Math.cos(walk * 0.5) * 0.01; gunRoot.rotation.x = gunKick * 0.08;
+      gunRoot.position.y = S.reloadUntil ? -0.25 : bob * 0.5;
+      if (flashUntil && gt > flashUntil) { flash.intensity = 0; flashUntil = 0; }
+      var hv = Math.max(0, 1 - (gt - S.hurt) / 300); hurtEl.style.opacity = S.hurt ? 0.4 * hv : 0;
+      // cursor + crosshair only while actually playing; the real cursor shows when paused or dead
+      var active = S.state === 'playing' && !paused;
+      stage.classList.toggle('playing', active); cross.style.display = active ? 'block' : 'none';
+      renderer.render(scene, camera);
+      drawRadar();
+    }
+
+    /* ---------- input ---------- */
+    function setMouse() { /* the crosshair is always the center of the screen; the mouse turns the camera */ }
+    stage.addEventListener('pointermove', setMouse);
+    stage.addEventListener('pointerenter', function () { inside = true; });
+    stage.addEventListener('pointerleave', function () {
+      inside = false; trigger = false;
+    });
+    stage.addEventListener('pointerdown', function (ev) {
+      setMouse(ev);
+      if (paused) { setPaused(false); return; }
+      if (S.state === 'ready') { S.state = 'playing'; hideOverlay(); lockPointer(); return; }
+      if (S.state === 'over') { reset(); S.state = 'playing'; hideOverlay(); lockPointer(); return; }
+      trigger = true;
+      if (S.cur !== 'minigun') tryFire(gt);
+    });
+    ['pointerup', 'pointercancel'].forEach(function (n) { stage.addEventListener(n, function () { trigger = false; }); });
+    // Browsers only grant mouse lock after a completed click, so (re)lock on click/mouseup too
+    function relock() { if (S.state === 'playing' && !paused && !locked) lockPointer(); }
+    stage.addEventListener('click', relock);
+    stage.addEventListener('mouseup', relock);
+
+    document.addEventListener('pointerlockchange', function () {
+      locked = document.pointerLockElement === stage;
+      if (locked) trigger = false;
+    });
+    document.addEventListener('mousemove', function (ev) {
+      if ((locked || inside) && S.state === 'playing' && !paused) {   // works with or without mouse lock
+        yaw -= ev.movementX * 0.0025;
+        pitch = Math.max(-0.6, Math.min(0.6, pitch - ev.movementY * 0.0025));
+      }
+    });
+
+    window.addEventListener('keydown', function (ev) {
+      var k = ev.key.toLowerCase();
+      if (k === 'p') { setPaused(!paused); return; }
+      if (paused) return;
+      if (k.indexOf('arrow') === 0 && S.state === 'playing') ev.preventDefault();
+      keys[k] = true;
+      if (k === 'r') startReload(gt);
+      else if (k === '1') setWeapon('pistol'); else if (k === '2') setWeapon('minigun'); else if (k === '3') setWeapon('rpg');
+    });
+    window.addEventListener('keyup', function (ev) { keys[ev.key.toLowerCase()] = false; });
+    window.addEventListener('blur', function () { keys = {}; trigger = false; });
+    stage.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      if (paused) return;
+      var order = ['pistol', 'minigun', 'rpg'], i = order.indexOf(S.cur);
+      setWeapon(order[(i + (ev.deltaY > 0 ? 1 : 2)) % 3]);
+    }, { passive: false });
+    Array.prototype.forEach.call(document.querySelectorAll('button.wp'), function (b) {
+      b.addEventListener('click', function () { if (!paused) setWeapon(b.getAttribute('data-w')); });
+    });
+    $('reload').addEventListener('click', function () { startReload(gt); });
+    $('pause').addEventListener('click', function () { setPaused(!paused); });
+    $('restart').addEventListener('click', function () { reset(); });
+
+    reset();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>
